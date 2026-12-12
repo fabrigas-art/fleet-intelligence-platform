@@ -1,0 +1,325 @@
+openapi: 3.1.0
+info:
+  title: Fleet Intelligence API
+  version: 1.0.0
+  description: Multi-tenant REST API for fleet operations.
+servers:
+  - url: http://localhost:4000
+    description: Local development
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Vehicles
+  - name: Trips
+  - name: Operations
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Check service health
+      responses:
+        "200":
+          description: Service is healthy
+  /api/auth/register:
+    post:
+      tags: [Authentication]
+      summary: Create an organization and administrator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [companyName, firstName, lastName, email, password]
+              properties:
+                companyName: { type: string, minLength: 2, maxLength: 120 }
+                firstName: { type: string }
+                lastName: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 12, description: Must include upper/lowercase and a number }
+      responses:
+        "201": { description: Account created; development verification token is in a response header }
+        "409": { description: Email is already registered }
+  /api/auth/verify-email:
+    post:
+      tags: [Authentication]
+      summary: Verify an email address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200": { description: Email verified }
+        "400": { description: Token is invalid or expired }
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Sign in and issue a short-lived access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+                rememberMe: { type: boolean }
+      responses:
+        "200": { description: Session created; refresh token is set in an HTTP-only cookie }
+        "401": { description: Invalid credentials }
+        "403": { description: Account is inactive or email is unverified }
+  /api/auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Rotate the refresh token and issue an access token
+      security: [{ refreshCookie: [] }]
+      responses:
+        "200": { description: Session refreshed }
+        "401": { description: Refresh token is invalid or expired }
+  /api/auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke the current refresh token
+      responses:
+        "204": { description: Session ended }
+  /api/auth/me:
+    get:
+      tags: [Authentication]
+      security: [{ bearerAuth: [] }]
+      summary: Get the authenticated user and organization
+      responses:
+        "200": { description: Authenticated user }
+        "401": { description: Authentication required }
+  /api/auth/forgot-password:
+    post:
+      tags: [Authentication]
+      summary: Start a password reset flow
+      responses:
+        "202": { description: Generic response to prevent account enumeration }
+        "503": { description: Production email delivery is not configured }
+  /api/auth/reset-password:
+    post:
+      tags: [Authentication]
+      summary: Set a new password with a one-time reset token
+      responses:
+        "200": { description: Password updated and refresh tokens revoked }
+        "400": { description: Token is invalid or expired }
+  /api/vehicles:
+    get:
+      tags: [Vehicles]
+      security: [{ bearerAuth: [] }]
+      summary: List vehicles in the user's organization
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { in: query, name: search, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string, enum: [AVAILABLE, ON_TRIP, MAINTENANCE, OFFLINE, RETIRED] } }
+        - { in: query, name: sortBy, schema: { type: string, enum: [plateNumber, make, model, createdAt, healthScore] } }
+        - { in: query, name: sortOrder, schema: { type: string, enum: [asc, desc] } }
+      responses:
+        "200": { description: Paginated vehicles }
+        "401": { description: Authentication required }
+    post:
+      tags: [Vehicles]
+      security: [{ bearerAuth: [] }]
+      summary: Create a vehicle (Admin or Fleet Manager)
+      responses:
+        "201": { description: Vehicle created }
+        "403": { description: Insufficient role }
+  /api/vehicles/{id}:
+    get:
+      tags: [Vehicles]
+      security: [{ bearerAuth: [] }]
+      summary: Get a vehicle digital-twin record
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Vehicle and related operational records }
+        "404": { description: Vehicle not found }
+  /api/trips:
+    get:
+      tags: [Trips]
+      security: [{ bearerAuth: [] }]
+      summary: List trips in the organization
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { in: query, name: search, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string, enum: [DRAFT, SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED] } }
+      responses:
+        "200": { description: Paginated trips }
+    post:
+      tags: [Trips]
+      security: [{ bearerAuth: [] }]
+      summary: Create and assign a trip
+      responses:
+        "201": { description: Trip created }
+        "409": { description: Vehicle is not available }
+  /api/dashboard:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Get organization dashboard KPI aggregates
+      responses:
+        "200": { description: Fleet summary, trips, fuel costs, maintenance, and alerts }
+  /api/notifications:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List organization notifications
+      responses:
+        "200": { description: Paginated notifications and unread count }
+  /api/drivers:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List organization drivers and current assignments
+      responses:
+        "200": { description: Paginated driver profiles }
+  /api/fuel:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List fuel records and spending summary
+      responses:
+        "200": { description: Paginated fuel records }
+    post:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Add a fuel record
+      responses:
+        "201": { description: Fuel record created }
+  /api/maintenance:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List scheduled and historical maintenance
+      responses:
+        "200": { description: Paginated maintenance records }
+    post:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Schedule maintenance for a vehicle
+      responses:
+        "201": { description: Maintenance record created }
+  /api/garages:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List organization garages
+      responses:
+        "200": { description: Paginated garages and work-order counts }
+  /api/work-orders:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List garage work orders, parts, and labour records
+      responses:
+        "200": { description: Paginated work orders }
+    post:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Create a work order for a vehicle in the organization
+      responses:
+        "201": { description: Work order created }
+        "403": { description: Insufficient role }
+        "404": { description: Vehicle or garage not found in the organization }
+  /api/documents:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List organization documents
+      responses:
+        "200": { description: Paginated documents }
+  /api/reports:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List generated reports
+      responses:
+        "200": { description: Paginated reports }
+  /api/audit-logs:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List audit history (Admin or CEO)
+      responses:
+        "200": { description: Paginated audit entries }
+        "403": { description: Insufficient role }
+  /api/users:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List organization users (Admin)
+      responses:
+        "200": { description: Paginated users and roles }
+        "403": { description: Insufficient role }
+  /api/company:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Get organization profile
+      responses:
+        "200": { description: Organization profile }
+  /api/analytics/summary:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Aggregate fleet, trips, fuel, maintenance, and emissions
+      responses:
+        "200": { description: Organization analytics summary }
+  /api/driver-incidents:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List organization driver incidents
+      responses:
+        "200": { description: Paginated incidents with related driver and vehicle }
+  /api/inventory:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List garage inventory items
+      responses:
+        "200": { description: Paginated parts inventory }
+  /api/geofences:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: List geofences and recent entry/exit events
+      responses:
+        "200": { description: Paginated geofences }
+  /api/ai/status:
+    get:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Check configured AI feature availability
+      responses:
+        "200": { description: AI provider status }
+  /api/ai/assistant:
+    post:
+      tags: [Operations]
+      security: [{ bearerAuth: [] }]
+      summary: Submit a natural-language fleet question
+      responses:
+        "503": { description: AI provider is not configured }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: fleet_refresh

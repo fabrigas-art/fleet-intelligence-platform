@@ -1,0 +1,25 @@
+{
+  "name": "fleet-intelligence-platform",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/web",
+    "apps/api"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev -w @fleet/web\" \"npm run dev -w @fleet/api\"",
+    "build": "npm run build -w @fleet/web && npm run build -w @fleet/api",
+    "typecheck": "npm run typecheck -w @fleet/web && npm run typecheck -w @fleet/api",
+    "test": "npm run test -w @fleet/web",
+    "db:generate": "npm run db:generate -w @fleet/api",
+    "db:migrate": "npm run db:migrate -w @fleet/api",
+    "db:seed": "npm run db:seed -w @fleet/api",
+    "docker:up": "docker compose up --build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

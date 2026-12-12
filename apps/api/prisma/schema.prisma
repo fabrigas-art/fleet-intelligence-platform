@@ -1,0 +1,501 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  ON_TRIP
+  MAINTENANCE
+  OFFLINE
+  RETIRED
+}
+
+enum TripStatus {
+  DRAFT
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+  EMERGENCY
+}
+
+enum MaintenanceStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum WorkOrderStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_PARTS
+  COMPLETED
+  CANCELLED
+}
+
+enum EmailTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+model Company {
+  id          String         @id @default(cuid())
+  name        String
+  slug        String         @unique
+  timezone    String         @default("Africa/Kigali")
+  currency    String         @default("USD")
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  users       User[]
+  roles       Role[]
+  vehicles    Vehicle[]
+  drivers     Driver[]
+  trips       Trip[]
+  garages     Garage[]
+  notifications Notification[]
+  reports     Report[]
+  documents   Document[]
+  auditLogs   AuditLog[]
+  geofences   Geofence[]
+  incidents   DriverIncident[]
+}
+
+model User {
+  id               String         @id @default(cuid())
+  companyId        String
+  roleId           String
+  email            String         @unique
+  passwordHash     String
+  firstName        String
+  lastName         String
+  status           UserStatus     @default(INVITED)
+  emailVerifiedAt  DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  company          Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  role             Role           @relation(fields: [roleId], references: [id])
+  refreshTokens    RefreshToken[]
+  emailTokens      EmailToken[]
+  driver           Driver?
+  assignedTrips    Trip[]         @relation("TripDispatcher")
+  assignedWorkOrders WorkOrder[]  @relation("WorkOrderMechanic")
+  auditLogs        AuditLog[]
+  uploadedDocuments Document[]    @relation("DocumentUploader")
+
+  @@index([companyId, status])
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  companyId   String
+  name        String
+  key         String
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users       User[]
+  permissions RolePermission[]
+
+  @@unique([companyId, key])
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  description String
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model RefreshToken {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model EmailToken {
+  id         String           @id @default(cuid())
+  userId     String
+  tokenHash  String           @unique
+  purpose    EmailTokenPurpose
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime         @default(now())
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, expiresAt])
+}
+
+model Vehicle {
+  id                 String          @id @default(cuid())
+  companyId          String
+  vin                String?
+  plateNumber        String
+  make               String
+  model              String
+  year               Int?
+  color              String?
+  status             VehicleStatus   @default(AVAILABLE)
+  odometerKm         Float           @default(0)
+  healthScore        Int             @default(100)
+  riskScore          Int             @default(0)
+  fuelCapacityLitres Float?
+  fuelLevelPercent   Float?
+  imageUrl           String?
+  insuranceExpiresAt DateTime?
+  registrationExpiresAt DateTime?
+  warrantyExpiresAt  DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  company            Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  driverAssignments  DriverAssignment[]
+  trips              Trip[]
+  locations          GpsLocation[]
+  fuelRecords        FuelRecord[]
+  maintenance        Maintenance[]
+  workOrders         WorkOrder[]
+  documents          Document[]
+  geofenceEvents     GeofenceEvent[]
+  incidents          DriverIncident[]
+
+  @@unique([companyId, plateNumber])
+  @@index([companyId, status])
+  @@index([companyId, make, model])
+}
+
+model Driver {
+  id                String             @id @default(cuid())
+  companyId         String
+  userId            String?            @unique
+  employeeNumber    String
+  licenseNumber     String
+  licenseClass      String
+  licenseExpiresAt  DateTime?
+  phone             String?
+  safetyScore       Int                @default(100)
+  fuelEfficiency    Float?
+  status            String             @default("ACTIVE")
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user              User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assignments       DriverAssignment[]
+  trips             Trip[]
+  incidents         DriverIncident[]
+
+  @@unique([companyId, employeeNumber])
+  @@index([companyId, status])
+}
+
+model DriverIncident {
+  id          String   @id @default(cuid())
+  companyId   String
+  driverId    String
+  vehicleId   String?
+  category    String
+  severity    String
+  description String
+  location    String?
+  occurredAt  DateTime
+  reviewedAt  DateTime?
+  createdAt   DateTime @default(now())
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  driver      Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  vehicle     Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, occurredAt])
+  @@index([driverId, occurredAt])
+}
+
+model DriverAssignment {
+  id        String    @id @default(cuid())
+  driverId  String
+  vehicleId String
+  startsAt  DateTime  @default(now())
+  endsAt    DateTime?
+  driver    Driver    @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  vehicle   Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, endsAt])
+  @@index([driverId, endsAt])
+}
+
+model Trip {
+  id                String       @id @default(cuid())
+  companyId         String
+  vehicleId         String
+  driverId          String
+  dispatcherId      String?
+  reference         String
+  origin             String
+  destination        String
+  cargoDescription  String?
+  status             TripStatus   @default(SCHEDULED)
+  plannedStartAt     DateTime
+  actualStartAt      DateTime?
+  estimatedArrivalAt DateTime?
+  actualArrivalAt    DateTime?
+  distanceKm         Float?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  company            Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vehicle            Vehicle     @relation(fields: [vehicleId], references: [id])
+  driver             Driver      @relation(fields: [driverId], references: [id])
+  dispatcher         User?       @relation("TripDispatcher", fields: [dispatcherId], references: [id], onDelete: SetNull)
+  stops              TripStop[]
+
+  @@unique([companyId, reference])
+  @@index([companyId, status, plannedStartAt])
+}
+
+model TripStop {
+  id          String    @id @default(cuid())
+  tripId      String
+  sequence    Int
+  name        String
+  address     String?
+  latitude    Float?
+  longitude   Float?
+  plannedAt   DateTime?
+  arrivedAt   DateTime?
+  departedAt  DateTime?
+  trip        Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, sequence])
+}
+
+model GpsLocation {
+  id          String   @id @default(cuid())
+  vehicleId   String
+  latitude    Float
+  longitude   Float
+  speedKph    Float?
+  heading     Float?
+  altitudeM   Float?
+  recordedAt  DateTime
+  createdAt   DateTime @default(now())
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, recordedAt])
+}
+
+model FuelRecord {
+  id                String   @id @default(cuid())
+  vehicleId         String
+  quantityLitres    Float
+  cost              Decimal  @db.Decimal(12, 2)
+  odometerKm        Float
+  stationName       String?
+  receiptUrl        String?
+  suspicious        Boolean  @default(false)
+  purchasedAt       DateTime
+  createdAt         DateTime @default(now())
+  vehicle           Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, purchasedAt])
+}
+
+model Garage {
+  id          String      @id @default(cuid())
+  companyId   String
+  name        String
+  address     String?
+  phone       String?
+  isInternal  Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  company     Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  workOrders  WorkOrder[]
+  inventory   InventoryItem[]
+
+  @@index([companyId])
+}
+
+model InventoryItem {
+  id           String   @id @default(cuid())
+  garageId     String
+  sku          String
+  name         String
+  quantity     Int      @default(0)
+  reorderLevel Int      @default(0)
+  unitCost     Decimal  @db.Decimal(12, 2)
+  updatedAt    DateTime @updatedAt
+  garage       Garage   @relation(fields: [garageId], references: [id], onDelete: Cascade)
+
+  @@unique([garageId, sku])
+  @@index([garageId, quantity])
+}
+
+model Maintenance {
+  id              String            @id @default(cuid())
+  vehicleId       String
+  title           String
+  description     String?
+  status          MaintenanceStatus @default(SCHEDULED)
+  dueAt           DateTime?
+  dueOdometerKm   Float?
+  completedAt     DateTime?
+  estimatedCost   Decimal?          @db.Decimal(12, 2)
+  createdAt       DateTime          @default(now())
+  vehicle         Vehicle           @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, status, dueAt])
+}
+
+model WorkOrder {
+  id           String          @id @default(cuid())
+  vehicleId    String
+  garageId     String?
+  mechanicId   String?
+  title        String
+  description  String?
+  status       WorkOrderStatus @default(OPEN)
+  labourCost   Decimal?        @db.Decimal(12, 2)
+  partsCost    Decimal?        @db.Decimal(12, 2)
+  openedAt     DateTime        @default(now())
+  completedAt  DateTime?
+  vehicle      Vehicle         @relation(fields: [vehicleId], references: [id])
+  garage       Garage?         @relation(fields: [garageId], references: [id], onDelete: SetNull)
+  mechanic     User?           @relation("WorkOrderMechanic", fields: [mechanicId], references: [id], onDelete: SetNull)
+  parts        WorkOrderPart[]
+
+  @@index([vehicleId, status])
+}
+
+model WorkOrderPart {
+  id           String    @id @default(cuid())
+  workOrderId  String
+  name         String
+  sku          String?
+  quantity     Int
+  unitCost     Decimal   @db.Decimal(12, 2)
+  workOrder    WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id          String        @id @default(cuid())
+  companyId   String
+  userId      String?
+  severity    AlertSeverity @default(INFO)
+  title       String
+  message     String
+  readAt      DateTime?
+  metadata    Json?
+  createdAt   DateTime      @default(now())
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, readAt, createdAt])
+}
+
+model Document {
+  id          String   @id @default(cuid())
+  companyId   String
+  vehicleId   String?
+  uploaderId  String?
+  category    String
+  name        String
+  fileUrl     String
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vehicle     Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  uploader    User?    @relation("DocumentUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, category])
+}
+
+model Report {
+  id          String   @id @default(cuid())
+  companyId   String
+  createdBy   String?
+  name        String
+  type        String
+  parameters  Json?
+  fileUrl     String?
+  createdAt   DateTime @default(now())
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  companyId   String
+  userId      String?
+  action      String
+  entity      String
+  entityId    String?
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Geofence {
+  id        String          @id @default(cuid())
+  companyId String
+  name      String
+  shape     String
+  centerLat Float?
+  centerLng Float?
+  radiusM   Float?
+  polygon   Json?
+  isActive  Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  events    GeofenceEvent[]
+
+  @@index([companyId, isActive])
+}
+
+model GeofenceEvent {
+  id         String   @id @default(cuid())
+  geofenceId String
+  vehicleId  String
+  eventType  String
+  latitude   Float
+  longitude  Float
+  occurredAt DateTime
+  geofence   Geofence @relation(fields: [geofenceId], references: [id], onDelete: Cascade)
+  vehicle    Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, occurredAt])
+  @@index([geofenceId, occurredAt])
+}
